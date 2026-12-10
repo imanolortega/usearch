@@ -2,6 +2,8 @@ import sys
 import asyncio
 import httpx
 
+CONCURRENCE = 10
+
 sites = [
     ("GitHub", "https://github.com/{}", None),
     ("Codeberg", "https://codeberg.org/{}", None),
@@ -16,10 +18,11 @@ headers = {
     "Accept-Encoding": "gzip, deflate, br",
 }
 
-async def check_site(client, name, url_template, error_text, user):
+async def check_site(client, semaphore, name, url_template, error_text, user):
     url = url_template.format(user)
     try:
-        r = await client.get(url, timeout = 5)
+        async with semaphore:
+            r = await client.get(url, timeout = 5)
     except httpx.RequestError as e:
         print(f"[!] {name}: error de red ({e})")
         return
@@ -50,9 +53,11 @@ async def main(user):
     print(" [?] Código inexperado.")
     print(" [!] error de red.\n")
 
+    semaphore = asyncio.Semaphore(CONCURRENCE)
+
     async with httpx.AsyncClient(headers = headers, follow_redirects = True) as client:
         tasks = [
-            check_site(client, name, url_template, error_text, user)
+            check_site(client, semaphore, name, url_template, error_text, user)
             for name, url_template, error_text in sites
         ]
         await asyncio.gather(*tasks)
